@@ -1,61 +1,77 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { plain, readSource, runInSandbox } from './dom-stub.js';
+import { registerBackground } from '../src/background.js';
 
-const src = readSource('background.js');
+const flush = () => new Promise((resolve) => setImmediate(resolve));
 
-function loadBackground({ stored = {} } = {}) {
-  const listeners = {};
-  const syncSet = [];
-  const chrome = {
-    runtime: {
-      onInstalled: { addListener: (fn) => (listeners.installed = fn) },
-      onMessage: { addListener: (fn) => (listeners.message = fn) },
+function memoryStorage(initial = {}) {
+  const data = { ...initial };
+  const sets = [];
+  return {
+    data,
+    sets,
+    async get(keys) {
+      const out = {};
+      for (const key of keys || []) if (key in data) out[key] = data[key];
+      return out;
     },
-    storage: {
-      sync: {
-        set: (obj) => syncSet.push(obj),
-        get: (_keys, cb) => cb({ ...stored }),
-      },
+    async set(items) {
+      Object.assign(data, items);
+      sets.push({ ...items });
     },
   };
-  runInSandbox(src, { chrome, console });
-  return { listeners, syncSet };
 }
 
-test('onInstalled defaults enabled to true', () => {
-  const { listeners, syncSet } = loadBackground();
+function setup({ stored = {} } = {}) {
+  const storage = memoryStorage(stored);
+  const listeners = {};
+  const runtime = {
+    onInstalled: { addListener: (fn) => { listeners.installed = fn; } },
+    onMessage: { addListener: (fn) => { listeners.message = fn; } },
+  };
+  const registered = registerBackground({ runtime, storage });
+  return { listeners, storage, bus: registered.bus };
+}
+
+test('onInstalled defaults enabled to true', async () => {
+  const { listeners, storage } = setup();
   listeners.installed();
-  assert.deepEqual(plain(syncSet), [{ enabled: true }]);
+  await flush();
+  assert.deepEqual(storage.sets, [{ enabled: true }]);
+  assert.equal(storage.data.enabled, true);
 });
 
-test('state-request returns enabled true when unset', () => {
-  const { listeners } = loadBackground({ stored: {} });
+test('state-request returns enabled true when unset', async () => {
+  const { bus } = setup({ stored: {} });
   const responses = [];
-  const keepAlive = listeners.message({ type: 'state-request' }, {}, (r) => responses.push(r));
+  const keepAlive = bus.listener({ type: 'state-request' }, {}, (response) => responses.push(response));
   assert.equal(keepAlive, true);
-  assert.deepEqual(plain(responses), [{ enabled: true }]);
+  await flush();
+  assert.deepEqual(responses, [{ enabled: true }]);
 });
 
-test('state-request returns enabled false when stored false', () => {
-  const { listeners } = loadBackground({ stored: { enabled: false } });
+test('state-request returns enabled false when stored false', async () => {
+  const { bus } = setup({ stored: { enabled: false } });
   const responses = [];
-  listeners.message({ type: 'state-request' }, {}, (r) => responses.push(r));
-  assert.deepEqual(plain(responses), [{ enabled: false }]);
+  bus.listener({ type: 'state-request' }, {}, (response) => responses.push(response));
+  await flush();
+  assert.deepEqual(responses, [{ enabled: false }]);
 });
 
-test('save-state persists enabled flag', () => {
-  const { listeners, syncSet } = loadBackground();
+test('save-state persists enabled flag', async () => {
+  const { bus, storage } = setup();
   const responses = [];
-  listeners.message({ type: 'save-state', enabled: false }, {}, (r) => responses.push(r));
-  assert.deepEqual(plain(syncSet), [{ enabled: false }]);
-  assert.deepEqual(plain(responses), [{ ok: true }]);
+  const keepAlive = bus.listener({ type: 'save-state', enabled: false }, {}, (response) => responses.push(response));
+  assert.equal(keepAlive, true);
+  await flush();
+  assert.deepEqual(storage.sets, [{ enabled: false }]);
+  assert.deepEqual(responses, [{ ok: true }]);
 });
 
 test('ignores unrelated messages', () => {
-  const { listeners } = loadBackground();
+  const { bus } = setup();
   const responses = [];
-  const result = listeners.message({ type: 'other' }, {}, (r) => responses.push(r));
+  const result = bus.listener({ type: 'other' }, {}, (response) => responses.push(response));
   assert.equal(result, undefined);
   assert.deepEqual(responses, []);
 });

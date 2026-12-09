@@ -4,6 +4,16 @@
   "version": "1.0.0",
   "type": "module",
   "scripts": {
-    "test": "node --test test/*.test.js"
+    "test": "node --test test/*.test.js shared/ext-core/test/*.test.js",
+    "build": "node scripts/build.mjs",
+    "package": "node scripts/package.mjs",
+    "test:load": "node test/load-smoke.mjs"
+  },
+  "dependencies": {
+    "@brynn/ext-core": "file:shared/ext-core"
+  },
+  "devDependencies": {
+    "esbuild": "^0.25.12",
+    "playwright": "^1.57.0"
   }
 }

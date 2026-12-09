@@ -1,7 +1,24 @@
-(() => {
-  const PANEL_ID = 'video-unlock-panel';
-  const isBilibili = () => /(^|\.)(bilibili\.com|b23\.tv)$/.test(location.hostname);
+const PANEL_ID = 'video-unlock-panel';
 
+function isBilibiliHost(hostname) {
+  return /(^|\.)(bilibili\.com|b23\.tv)$/.test(hostname);
+}
+
+export function startBiliUnlock({
+  document,
+  location,
+  MutationObserver,
+  storage,
+  requestEnabled,
+  onToggle,
+} = {}) {
+  if (!document || !location) throw new Error('document and location are required');
+  if (typeof storage?.get !== 'function' || typeof storage?.set !== 'function') {
+    throw new Error('storage.get and storage.set are required');
+  }
+  if (typeof requestEnabled !== 'function') throw new Error('requestEnabled is required');
+
+  const Observer = MutationObserver ?? globalThis.MutationObserver;
   const styles = `
     #${PANEL_ID} {
       position: fixed;
@@ -55,6 +72,11 @@
   let observer = null;
   let selectedSpeed = 1;
   let selectedQuality = 'auto';
+  const pendingRestores = [];
+
+  function isBilibili() {
+    return isBilibiliHost(location.hostname);
+  }
 
   function injectStyles() {
     if (document.getElementById('video-unlock-style')) return;
@@ -67,6 +89,41 @@
   function getMainVideo() {
     const videos = Array.from(document.querySelectorAll('video'));
     return videos.find((video) => video.readyState >= 2) || videos[0] || null;
+  }
+
+  function saveState() {
+    try {
+      const pending = storage.set({
+        videoUnlockSpeed: selectedSpeed,
+        videoUnlockQuality: selectedQuality,
+      });
+      Promise.resolve(pending).catch((err) => {
+        console.error('biliUnlock: failed to persist playback state', err);
+      });
+    } catch (err) {
+      console.error('biliUnlock: failed to persist playback state', err);
+    }
+  }
+
+  function restoreState() {
+    const task = Promise.resolve()
+      .then(() => storage.get(['videoUnlockSpeed', 'videoUnlockQuality']))
+      .then((result) => {
+        if (typeof result?.videoUnlockSpeed === 'number') selectedSpeed = result.videoUnlockSpeed;
+        if (typeof result?.videoUnlockQuality === 'string' && result.videoUnlockQuality) {
+          selectedQuality = result.videoUnlockQuality;
+        }
+        const video = getMainVideo();
+        if (video) {
+          video.playbackRate = selectedSpeed;
+          video.defaultPlaybackRate = selectedSpeed;
+        }
+      })
+      .catch((err) => {
+        console.error('biliUnlock: failed to restore playback state', err);
+      });
+    pendingRestores.push(task);
+    return task;
   }
 
   function setPlaybackRate(rate) {
@@ -94,7 +151,7 @@
     try {
       el.click();
       return true;
-    } catch (e) {
+    } catch {
       return false;
     }
   }
@@ -107,59 +164,6 @@
       const text = `${el.innerText || el.textContent || ''} ${el.getAttribute('aria-label') || ''} ${el.dataset?.quality || ''}`.toLowerCase();
       return text.includes(keyword);
     });
-  }
-
-  function saveState() {
-    chrome.storage.local.set({
-      videoUnlockSpeed: selectedSpeed,
-      videoUnlockQuality: selectedQuality
-    });
-  }
-
-  function restoreState() {
-    chrome.storage.local.get(['videoUnlockSpeed', 'videoUnlockQuality'], (result) => {
-      if (typeof result.videoUnlockSpeed === 'number') {
-        selectedSpeed = result.videoUnlockSpeed;
-      }
-      if (typeof result.videoUnlockQuality === 'string' && result.videoUnlockQuality) {
-        selectedQuality = result.videoUnlockQuality;
-      }
-      const video = getMainVideo();
-      if (video) {
-        video.playbackRate = selectedSpeed;
-        video.defaultPlaybackRate = selectedSpeed;
-      }
-    });
-  }
-
-  function clickQualityTarget(targetLabel) {
-    const labels = targetLabel.toLowerCase();
-    const keywords = labels.split('|');
-    const all = findTextCandidates(labels);
-    const scored = all
-      .map((el) => ({ el, score: scoreCandidate(el, labels) }))
-      .filter((item) => item.score > 0)
-      .sort((a, b) => b.score - a.score);
-
-    for (const item of scored) {
-      if (clickElement(item.el)) {
-        selectedQuality = targetLabel;
-        saveState();
-        return true;
-      }
-    }
-
-    for (const keyword of keywords) {
-      const fallback = findTextCandidates(keyword);
-      for (const el of fallback) {
-        if (clickElement(el)) {
-          selectedQuality = targetLabel;
-          saveState();
-          return true;
-        }
-      }
-    }
-    return false;
   }
 
   function scoreCandidate(el, keyword) {
@@ -190,6 +194,36 @@
       return 0;
     }
     return 0;
+  }
+
+  function clickQualityTarget(targetLabel) {
+    const labels = targetLabel.toLowerCase();
+    const keywords = labels.split('|');
+    const all = findTextCandidates(labels);
+    const scored = all
+      .map((el) => ({ el, score: scoreCandidate(el, labels) }))
+      .filter((item) => item.score > 0)
+      .sort((a, b) => b.score - a.score);
+
+    for (const item of scored) {
+      if (clickElement(item.el)) {
+        selectedQuality = targetLabel;
+        saveState();
+        return true;
+      }
+    }
+
+    for (const keyword of keywords) {
+      const fallback = findTextCandidates(keyword);
+      for (const el of fallback) {
+        if (clickElement(el)) {
+          selectedQuality = targetLabel;
+          saveState();
+          return true;
+        }
+      }
+    }
+    return false;
   }
 
   function clickAutoPlay() {
@@ -247,27 +281,22 @@
         setPlaybackRate(Number(speed));
         return;
       }
-
       if (quality) {
         clickQualityTarget(quality);
         return;
       }
-
       if (action === 'rewind') {
         seekBySeconds(-30);
         return;
       }
-
       if (action === 'forward') {
         seekBySeconds(30);
         return;
       }
-
       if (action === 'autoplay') {
         clickAutoPlay();
         return;
       }
-
       if (action === 'hide') {
         panel.remove();
         panel = null;
@@ -280,20 +309,16 @@
   }
 
   function removePanel() {
-    if (panel && panel.isConnected) {
-      panel.remove();
-    }
+    if (panel && panel.isConnected) panel.remove();
     panel = null;
   }
 
   function ensureObserver() {
-    if (observer) return;
-    observer = new MutationObserver(() => {
+    if (observer || typeof Observer !== 'function') return;
+    observer = new Observer(() => {
       if (!enabled || !isBilibili()) return;
       const videos = document.querySelectorAll('video');
-      if (videos.length && !panel) {
-        buildPanel();
-      }
+      if (videos.length && !panel) buildPanel();
     });
     observer.observe(document.documentElement, { childList: true, subtree: true });
   }
@@ -303,9 +328,7 @@
     injectStyles();
     ensureObserver();
     restoreState();
-    if (document.querySelector('video') && !panel) {
-      buildPanel();
-    }
+    if (document.querySelector('video') && !panel) buildPanel();
   }
 
   function destroy() {
@@ -316,30 +339,38 @@
     removePanel();
   }
 
-  chrome.runtime.onMessage.addListener((message) => {
-    if (!message) return;
-    if (message.type === 'toggle-enabled') {
-      enabled = message.enabled !== false;
-      if (enabled) {
-        init();
-      } else {
-        destroy();
-      }
-    }
-  });
+  function setEnabled(value) {
+    enabled = value !== false;
+    if (enabled) init();
+    else destroy();
+  }
 
-  chrome.runtime.sendMessage({ type: 'state-request' }, (response) => {
-    enabled = response && response.enabled !== false;
-    if (enabled) {
-      init();
-    } else {
-      destroy();
-    }
-  });
+  if (typeof onToggle === 'function') {
+    onToggle((message) => {
+      if (!message || message.type !== 'toggle-enabled') return;
+      setEnabled(message.enabled);
+    });
+  }
 
+  // init() can run before state-request resolves. A disabled response then destroys the panel.
   if (document.readyState === 'loading') {
-    document.addEventListener('DOMContentLoaded', init, { once: true });
+    document.addEventListener('DOMContentLoaded', () => init(), { once: true });
   } else {
     init();
   }
-})();
+
+  const ready = Promise.resolve()
+    .then(() => requestEnabled())
+    .then(async (response) => {
+      enabled = response && response.enabled !== false;
+      if (enabled) init();
+      else destroy();
+      await Promise.all(pendingRestores);
+    });
+
+  return {
+    ready,
+    setEnabled,
+    panel: () => (panel && panel.isConnected ? panel : null),
+  };
+}

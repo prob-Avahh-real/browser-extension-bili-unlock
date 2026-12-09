@@ -1,0 +1,22 @@
+{
+  "name": "@brynn/ext-core",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "sideEffects": false,
+  "description": "Shared Manifest V3 extension core: message bus, storage wrapper, permission guards, and Chrome/Firefox packaging.",
+  "exports": {
+    ".": {
+      "browser": "./src/extension-api.js",
+      "default": "./src/index.js"
+    },
+    "./browser": "./src/browser.js",
+    "./messaging": "./src/messaging.js",
+    "./storage": "./src/storage.js",
+    "./permissions": "./src/permissions.js",
+    "./packaging": "./src/packaging.js"
+  },
+  "files": [
+    "src"
+  ]
+}
