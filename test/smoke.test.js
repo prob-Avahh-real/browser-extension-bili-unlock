@@ -6,8 +6,14 @@ import { fileURLToPath } from 'node:url';
 
 const proj = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 const need = [
-  "AGENTS.md",
-  "manifest.json"
+  'AGENTS.md',
+  'manifest.json',
+  'src/background.js',
+  'src/content.js',
+  'src/popup.js',
+  'src/player.js',
+  'shared/ext-core/src/index.js',
+  'shared/ext-core/package.json',
 ];
 
 test('project smoke: critical files exist', () => {
@@ -17,11 +23,8 @@ test('project smoke: critical files exist', () => {
 });
 
 test('project has identity', () => {
-  const pkg = path.join(proj, 'package.json');
-  if (fs.existsSync(pkg)) {
-    const data = JSON.parse(fs.readFileSync(pkg, 'utf8'));
-    assert.ok(data.name, 'package.json name');
-  } else {
-    assert.ok(fs.existsSync(path.join(proj, 'AGENTS.md')), 'AGENTS.md');
-  }
+  const pkg = JSON.parse(fs.readFileSync(path.join(proj, 'package.json'), 'utf8'));
+  assert.equal(pkg.name, 'biliunlock');
+  const core = JSON.parse(fs.readFileSync(path.join(proj, 'shared/ext-core/package.json'), 'utf8'));
+  assert.equal(core.name, '@brynn/ext-core');
 });

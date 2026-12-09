@@ -9,11 +9,12 @@
 
 ## 安装方法
 
-1. 打开 Chrome / Edge 扩展页：chrome://extensions
-2. 打开“开发者模式”
-3. 点击“加载已解压的扩展程序”
-4. 选择当前目录：/Users/skat/projects/browser-extension-bili-unlock
-5. 访问任意包含视频的网页后，点击扩展图标即可启用
+1. 安装依赖并打包：`npm install`，然后 `npm run build`
+2. Chrome / Edge：打开扩展页，打开“开发者模式”，选择“加载已解压的扩展程序”，选 `dist/chrome`
+3. Firefox：在 `about:debugging#/runtime/this-firefox` 选择“临时载入附加组件”，选 `dist/firefox/manifest.json`
+4. 打开 B 站（bilibili.com / b23.tv）视频页，点击扩展图标即可启用
+
+扩展只声明 `storage` 权限，内容脚本只匹配 B 站域名，没有 `host_permissions`。
 
 ## 注意
 

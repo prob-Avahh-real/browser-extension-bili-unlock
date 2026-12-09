@@ -20,8 +20,12 @@ B 站播放增强浏览器扩展
 ## 命令
 
 ```bash
-# Chrome → 扩展程序 → 加载已解压的扩展程序 → 选本目录
-npm test   # 若有
+npm install
+npm test
+npm run build    # dist/chrome 与 dist/firefox
+npm run test:load
+# Chrome → 扩展程序 → 加载已解压的扩展程序 → dist/chrome
+# Firefox → about:debugging → 临时载入 dist/firefox/manifest.json
 ```
 
 ## 助手约束
